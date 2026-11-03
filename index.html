@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grafik pracowników</title>
+  <meta name="description" content="Generator miesięcznego grafiku zmian. Dane zostają w przeglądarce.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23262A6B'/%3E%3Crect x='6' y='6' width='9' height='9' fill='%23FFCF5C'/%3E%3Crect x='17' y='17' width='9' height='9' fill='%239FD8E3'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1 class="brand">Grafik</h1>
+    <div class="top-actions">
+      <button type="button" class="quiet" id="saveFile">Zapisz plik</button>
+      <button type="button" class="quiet" id="loadFile">Wczytaj plik</button>
+      <input type="file" id="fileInput" accept="application/json,.json" hidden>
+      <button type="button" class="quiet" id="openSettings">Ustawienia</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="month-bar" aria-label="Miesiąc i działania">
+      <div class="month-picker">
+        <button type="button" class="step" id="prevMonth" aria-label="Poprzedni miesiąc">‹</button>
+        <select id="monthSelect" aria-label="Miesiąc"></select>
+        <select id="yearSelect" aria-label="Rok"></select>
+        <button type="button" class="step" id="nextMonth" aria-label="Następny miesiąc">›</button>
+      </div>
+      <div class="month-actions">
+        <button type="button" class="primary" id="generate">Generuj grafik</button>
+        <button type="button" id="openRange">Kilka miesięcy</button>
+        <button type="button" id="undo" disabled>Cofnij</button>
+        <button type="button" id="clearGenerated">Wyczyść wygenerowane</button>
+        <button type="button" id="openExport">Eksport</button>
+      </div>
+    </section>
+
+    <ul class="facts" id="facts" aria-label="Bilans miesiąca"></ul>
+
+    <section class="stamps" aria-label="Co wpisać w kliknięte komórki">
+      <div class="stamp-row" id="stamps" role="radiogroup" aria-label="Rodzaj wpisu"></div>
+      <p class="hint">Wpisz prośby przed generowaniem. Kliknięte komórki są zablokowane, resztę układa generator.</p>
+    </section>
+
+    <section class="sheet" aria-label="Grafik">
+      <h2 class="print-title" id="printTitle"></h2>
+      <div class="table-scroll" id="tableScroll"></div>
+      <div class="people-bar" id="peopleBar">
+        <form id="addPerson" class="add-person">
+          <label for="newName">Nowa osoba</label>
+          <input id="newName" type="text" autocomplete="off" maxlength="60" placeholder="Imię i nazwisko">
+          <button type="submit">Dodaj osobę</button>
+        </form>
+        <button type="button" id="copyPeople">Kopiuj listę z poprzedniego miesiąca</button>
+      </div>
+      <div class="print-legend" id="printLegend"></div>
+    </section>
+
+    <section class="issues" id="issues" aria-label="Do poprawy"></section>
+  </main>
+
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+
+  <dialog id="settingsDialog" class="panel">
+    <form id="settingsForm" method="dialog">
+      <h2>Ustawienia</h2>
+
+      <fieldset>
+        <legend>Godziny zmian</legend>
+        <div class="grid-3">
+          <label>D od <input type="text" name="dStart" pattern="\d{1,2}:\d{2}" required></label>
+          <label>D do <input type="text" name="dEnd" pattern="\d{1,2}:\d{2}" required></label>
+          <span></span>
+          <label>N od <input type="text" name="nStart" pattern="\d{1,2}:\d{2}" required></label>
+          <label>N do <input type="text" name="nEnd" pattern="\d{1,2}:\d{2}" required></label>
+          <span></span>
+          <label>R od <input type="text" name="rStart" pattern="\d{1,2}:\d{2}" required></label>
+          <label>R do <input type="text" name="rEnd" pattern="\d{1,2}:\d{2}" required></label>
+          <span></span>
+        </div>
+        <div class="grid-3">
+          <label>W i C liczone jako <input type="text" name="credit" pattern="\d{1,2}:\d{2}" required></label>
+          <label>Dzień normy <input type="text" name="dailyNorm" pattern="\d{1,2}:\d{2}" required></label>
+          <label>Odchyłka od normy <input type="text" name="tolerance" pattern="\d{1,3}:\d{2}" required></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Obsada w dzień roboczy</legend>
+        <div class="grid-3">
+          <label>W godzinach R, razem <input type="number" name="core" min="0" max="99" required></label>
+          <label>Po zakończeniu R, od <input type="number" name="dMin" min="0" max="99" required></label>
+          <label>Po zakończeniu R, do <input type="number" name="dMax" min="0" max="99" required></label>
+          <label>Noc <input type="number" name="weekdayN" min="0" max="99" required></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Obsada w sobotę i niedzielę</legend>
+        <div class="grid-3">
+          <label>D <input type="number" name="dutyD" min="0" max="99" required></label>
+          <label>N <input type="number" name="dutyN" min="0" max="99" required></label>
+        </div>
+        <label class="check"><input type="checkbox" name="holidaysAsWeekend"> Święto w tygodniu ma obsadę jak weekend</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Reguły</legend>
+        <div class="grid-3">
+          <label>Odpoczynek, godziny <input type="number" name="minRest" min="0" max="48" required></label>
+          <label>Nocki na osobę <input type="number" name="defaultNights" min="0" max="31" required></label>
+          <label>Maks. dni pod rząd <input type="number" name="maxConsecutive" min="1" max="31" required></label>
+        </div>
+        <label class="check"><input type="checkbox" name="treatRAsDay"> R traktuj jak zmianę dzienną: zakaz N dzień po R</label>
+        <label class="check"><input type="checkbox" name="creditOnDaysOff"> Licz W i C także w soboty, niedziele i święta</label>
+      </fieldset>
+
+      <p class="form-error" id="settingsError" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="quiet" id="resetSettings">Przywróć domyślne</button>
+        <span class="spacer"></span>
+        <button type="button" data-close>Anuluj</button>
+        <button type="submit" class="primary" value="save">Zapisz ustawienia</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="exportDialog" class="panel narrow">
+    <h2>Eksport</h2>
+    <div class="export-row">
+      <button type="button" id="exportPrint">Drukuj lub zapisz PDF</button>
+      <button type="button" id="exportExcel">Pobierz Excel</button>
+    </div>
+    <h3>Kalendarz jednej osoby</h3>
+    <div class="export-row">
+      <select id="icsPerson" aria-label="Osoba"></select>
+      <button type="button" id="exportIcs">Pobierz .ics</button>
+    </div>
+    <div class="dialog-actions">
+      <span class="spacer"></span>
+      <button type="button" data-close>Zamknij</button>
+    </div>
+  </dialog>
+
+  <dialog id="rangeDialog" class="panel narrow">
+    <form id="rangeForm" method="dialog">
+      <h2>Generuj kilka miesięcy</h2>
+      <div class="grid-2">
+        <label>Od <select name="from" id="rangeFrom"></select></label>
+        <label>Do <select name="to" id="rangeTo"></select></label>
+      </div>
+      <p class="note">Prośby i zablokowane komórki zostają. Miesiąc bez osób dostanie listę z najbliższego wcześniejszego.</p>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" data-close>Anuluj</button>
+        <button type="submit" class="primary" value="run">Generuj miesiące</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="js/engine.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
