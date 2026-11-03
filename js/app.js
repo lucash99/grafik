@@ -38,9 +38,10 @@
   function mergeSettings(saved) {
     const base = E.defaultSettings();
     if (!saved || typeof saved !== 'object') return base;
+    const { treatRAsDay, ...kept } = saved;   // ustawienie ze starszej wersji, zastąpione przez banNightAfterR
     return {
       ...base,
-      ...saved,
+      ...kept,
       shifts: {
         D: { ...base.shifts.D, ...(saved.shifts && saved.shifts.D) },
         N: { ...base.shifts.N, ...(saved.shifts && saved.shifts.N) },
@@ -61,7 +62,7 @@
           id: String(person.id || newId()),
           name: String(person.name || '').slice(0, 60),
           etat: Number.isFinite(Number(person.etat)) ? Number(person.etat) : 1,
-          nights: Number.isFinite(Number(person.nights)) ? Number(person.nights) : 3,
+          nights: Number.isFinite(Number(person.nights)) ? Number(person.nights) : 2,
         }));
     }
     if (raw.cells && typeof raw.cells === 'object') {
@@ -71,6 +72,7 @@
         Object.entries(row).forEach(([day, cell]) => {
           if (cell && typeof cell === 'object' && cell.s in E.CODE) {
             clean[day] = cell.pin ? { s: cell.s, pin: true } : { s: cell.s };
+            if (cell.s === 'C' && ['', 'D', 'N', 'R'].includes(cell.base)) clean[day].base = cell.base;
           }
         });
         month.cells[id] = clean;
@@ -87,12 +89,18 @@
   function cleanState(raw) {
     if (!raw || typeof raw !== 'object' || typeof raw.months !== 'object' || raw.months === null) return null;
     const months = {};
+    /* Wersja bez limitu nocek miała cel 3 na osobę. Teraz cel to 2, a 3 to maksimum. */
+    const before = !raw.settings || raw.settings.maxNights === undefined;
     Object.entries(raw.months).forEach(([ym, month]) => {
-      if (/^\d{4}-\d{2}$/.test(ym)) months[ym] = cleanMonth(month);
+      if (!/^\d{4}-\d{2}$/.test(ym)) return;
+      months[ym] = cleanMonth(month);
+      if (before) months[ym].people.forEach((person) => { if (person.nights === 3) person.nights = 2; });
     });
+    const settings = mergeSettings(raw.settings);
+    if (before && settings.defaultNights === 3) settings.defaultNights = 2;
     return {
       version: 1,
-      settings: mergeSettings(raw.settings),
+      settings,
       months,
       current: /^\d{4}-\d{2}$/.test(raw.current) ? raw.current : currentYm(),
     };
@@ -181,7 +189,7 @@
       { key: 'N', title: 'N', detail: span(s.shifts.N), swatch: 's-N' },
       { key: 'R', title: 'R', detail: span(s.shifts.R), swatch: 's-R' },
       { key: 'W', title: 'Wolne, urlop', detail: hours(s.creditMinutes) + ' godz.', swatch: 's-W' },
-      { key: 'C', title: 'Chorobowe', detail: hours(s.creditMinutes) + ' godz.', swatch: 's-C' },
+      { key: 'C', title: 'Chorobowe', detail: 'godziny z grafiku', swatch: 's-C' },
       { key: 'off', title: 'Bez zmiany', detail: 'bez godzin', mark: '–', swatch: 'off' },
       { key: 'auto', title: 'Odblokuj', detail: 'dla generatora', mark: '', swatch: 'auto' },
     ];
@@ -347,8 +355,8 @@
           onchange: (event) => { remember(); person.etat = clampNumber(event.target.value, 0, 1.5, 1); event.target.value = person.etat; refresh(); },
         })),
         el('td', { class: 'stat' }, nights, '/', el('input', {
-          type: 'number', min: 0, max: 31, value: person.nights, 'aria-label': 'Cel nocek: ' + person.name,
-          onchange: (event) => { remember(); person.nights = clampNumber(event.target.value, 0, 31, 3); event.target.value = person.nights; refresh(); },
+          type: 'number', min: 0, max: state.settings.maxNights, value: person.nights, 'aria-label': 'Cel nocek: ' + person.name,
+          onchange: (event) => { remember(); person.nights = clampNumber(event.target.value, 0, state.settings.maxNights, state.settings.defaultNights); event.target.value = person.nights; refresh(); },
         })),
         hoursCell,
         saldo);
@@ -453,6 +461,12 @@
         const day = problem.days[t];
         const state_ = symbol || (blankPin ? 'bez zmiany' : 'puste');
         button.setAttribute('aria-label', (m.people[p].name || 'Osoba') + ', ' + day.day + ' ' + day.label + ': ' + state_ + (pinned ? ', zablokowane' : ''));
+        if (symbol === 'C') {
+          const minutes = problem.credit[p * problem.T + t];
+          button.title = 'Chorobowe, ' + hours(minutes) + (cell.base ? ' ze zmiany ' + cell.base : '');
+        } else {
+          button.removeAttribute('title');
+        }
       });
     });
 
@@ -493,22 +507,20 @@
     const item = (strong, text, alert) => holder.append(el('li', { class: alert ? 'alert' : '' }, el('b', { text: strong }), ' ', text));
 
     const normText = norm.normDays + ' dni po ' + hours(state.settings.dailyNormMinutes)
-      + (norm.saturdayFeasts ? ', święto w sobotę też obniża normę' : '');
+      + (norm.lowered ? ', święto w sobotę odjęło ' + norm.lowered + ' dzień' : '');
     item('Norma ' + hours(norm.minutes) + ':', normText + '.');
 
     if (!summary.people) return;
 
     const active = problem.people.filter((person) => person.etat > 0).length || 1;
-    if (summary.wanted > summary.nights) {
-      const low = Math.floor(summary.nights / active);
-      const high = low + 1;
-      const extra = summary.nights - low * active;
-      const split = extra ? extra + ' ' + peopleWord(extra) + ' po ' + high + ', reszta po ' + low : 'po ' + low + ' na osobę';
-      item('Noce ' + summary.nights + ':', 'cele osób dają ' + summary.wanted + ', więc wyjdzie ' + split + '.', true);
-    } else if (summary.wanted < summary.nights) {
-      item('Noce ' + summary.nights + ':', 'cele osób dają tylko ' + summary.wanted + ', więc część osób dostanie więcej.', true);
+    const limit = state.settings.maxNights * active;
+    if (summary.nights > limit) {
+      item('Noce ' + summary.nights + ':', 'przy maksimum ' + state.settings.maxNights + ' na osobę da się obsadzić tylko ' + limit + '.', true);
     } else {
-      item('Noce ' + summary.nights + ':', 'zgadza się z celami osób.');
+      const low = Math.floor(summary.nights / active);
+      const extra = summary.nights - low * active;
+      const split = extra ? extra + ' ' + peopleWord(extra) + ' po ' + (low + 1) + ', reszta po ' + low : 'po ' + low + ' na osobę';
+      item('Noce ' + summary.nights + ':', split + ', maksimum ' + state.settings.maxNights + '.');
     }
 
     if (summary.supply < summary.needMin) {
@@ -550,7 +562,8 @@
     }
 
     const groups = [
-      ['nights', 'Nocki inne niż cel'],
+      ['week', 'Ponad ' + hours(state.settings.weeklyLimitMinutes) + ' pracy w tygodniu'],
+      ['nights', 'Nocki dalej niż 1 od celu'],
       ['hours', 'Saldo poza dopuszczalną odchyłką'],
       ['streak', 'Za dużo dni pod rząd'],
     ];
@@ -558,7 +571,7 @@
       const list = result.warnings.filter((issue) => issue.kind === kind);
       if (!list.length) return;
       holder.append(el('details', { class: 'warn' },
-        el('summary', { text: title + ': ' + list.length + ' ' + peopleWord(list.length) }),
+        el('summary', { text: title + ': ' + list.length }),
         el('ul', {}, list.map(issueButton))));
     });
   }
@@ -578,9 +591,26 @@
     const person = m.people[p];
     if (!m.cells[person.id]) m.cells[person.id] = {};
     const row = m.cells[person.id];
-    if (stamp === 'auto') delete row[t + 1];
-    else if (stamp === 'off') row[t + 1] = { s: '', pin: true };
-    else row[t + 1] = { s: stamp, pin: true };
+    const previous = row[t + 1];
+    if (stamp === 'auto') {
+      /* Zdjęcie L4 przywraca zmianę, którą zastąpiło. */
+      if (previous && previous.s === 'C' && previous.base) row[t + 1] = { s: previous.base };
+      else delete row[t + 1];
+    } else if (stamp === 'off') {
+      row[t + 1] = { s: '', pin: true };
+    } else if (stamp === 'C') {
+      if (previous && previous.s === 'C') return;
+      const cell = { s: 'C', pin: true };
+      if (previous && ['D', 'N', 'R'].includes(previous.s)) cell.base = previous.s;
+      else if (previous ? previous.s === '' : hasSchedule(m)) cell.base = '';
+      row[t + 1] = cell;
+    } else {
+      row[t + 1] = { s: stamp, pin: true };
+    }
+  }
+
+  function hasSchedule(m) {
+    return Object.values(m.cells).some((row) => Object.values(row).some((cell) => !cell.pin && cell.s));
   }
 
   function sameStamp(p, t, stamp) {
@@ -1033,6 +1063,7 @@
     form.credit.value = hours(s.creditMinutes);
     form.dailyNorm.value = hours(s.dailyNormMinutes);
     form.tolerance.value = hours(s.toleranceMinutes);
+    form.weeklyLimit.value = hours(s.weeklyLimitMinutes);
     form.core.value = s.weekday.core;
     form.dMin.value = s.weekday.dMin;
     form.dMax.value = s.weekday.dMax;
@@ -1042,8 +1073,11 @@
     form.holidaysAsWeekend.checked = s.holidaysAsWeekend;
     form.minRest.value = s.minRestHours;
     form.defaultNights.value = s.defaultNights;
+    form.maxNights.value = s.maxNights;
     form.maxConsecutive.value = s.maxConsecutive;
-    form.treatRAsDay.checked = s.treatRAsDay;
+    form.banNightAfterD.checked = s.banNightAfterD;
+    form.banNightAfterR.checked = s.banNightAfterR;
+    form.saturdayFeastLowersNorm.checked = s.saturdayFeastLowersNorm;
     form.creditOnDaysOff.checked = s.creditOnDaysOff;
   }
 
@@ -1062,15 +1096,20 @@
       creditMinutes: E.parseTime(form.credit.value),
       dailyNormMinutes: E.parseTime(form.dailyNorm.value),
       toleranceMinutes: E.parseTime(form.tolerance.value),
+      weeklyLimitMinutes: E.parseTime(form.weeklyLimit.value),
       minRestHours: Number(form.minRest.value),
       weekday: { core: Number(form.core.value), dMin: Number(form.dMin.value), dMax: Number(form.dMax.value), nights: Number(form.weekdayN.value) },
       duty: { d: Number(form.dutyD.value), nights: Number(form.dutyN.value) },
       holidaysAsWeekend: form.holidaysAsWeekend.checked,
-      treatRAsDay: form.treatRAsDay.checked,
+      banNightAfterD: form.banNightAfterD.checked,
+      banNightAfterR: form.banNightAfterR.checked,
+      saturdayFeastLowersNorm: form.saturdayFeastLowersNorm.checked,
       creditOnDaysOff: form.creditOnDaysOff.checked,
       defaultNights: Number(form.defaultNights.value),
+      maxNights: Number(form.maxNights.value),
       maxConsecutive: Number(form.maxConsecutive.value),
     };
+    if (next.defaultNights > next.maxNights) return 'Cel nocek nie może być większy od maksimum.';
     if (next.weekday.dMin > next.weekday.dMax) return 'Dolna obsada po zakończeniu R nie może być większa od górnej.';
     if (next.weekday.dMax > next.weekday.core) return 'Obsada D nie może być większa od obsady w godzinach R.';
     if (!next.dailyNormMinutes) return 'Dzień normy musi być dłuższy niż zero.';

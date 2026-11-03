@@ -37,23 +37,30 @@ Wszystkie wartości można zmienić w **Ustawieniach**.
 | N | 19:00–7:00 | 12:00 |
 | R | 7:25–15:00 | 7:35 |
 | W | wolne, urlop | 7:35 |
-| C | chorobowe | 7:35 |
+| C | chorobowe | godziny zmiany z grafiku |
 
 **Obsada w dzień roboczy:** w godzinach 7:25–15:00 pracuje 8 osób (D + R), w 15:00–19:00 od 2 do 4 osób (D), w nocy 1 osoba.
 
 **Obsada w sobotę i niedzielę:** 1 osoba na D i 1 na N.
 
-**Reguły twarde:** obsada, co najmniej 11 godzin odpoczynku, zakaz zmiany dziennej dzień po nocnej i nocnej dzień po dziennej. Jeśli nie da się ich spełnić, grafik zostaje z pustym miejscem i listą błędów. Generator nie łamie po cichu odpoczynku, żeby załatać obsadę.
+**Reguły twarde:** obsada, co najmniej 11 godzin odpoczynku, zakaz D lub R dzień po N oraz zakaz N dzień po D. N dzień po R jest dozwolone. Jeśli nie da się ich spełnić, grafik zostaje z pustym miejscem i listą błędów. Generator nie łamie po cichu odpoczynku, żeby załatać obsadę.
 
-**Reguły miękkie, od najważniejszej:** liczba nocek zgodna z celem, godziny jak najbliżej normy, najwyżej 5 dni pracy pod rząd, równy podział weekendów i świąt, równy podział zmian 12-godzinnych.
+**Nocki:** cel to 2 na osobę, a maksimum to 3 w miesiącu. Jeśli maksimum nie pozwala obsadzić wszystkich nocy, zostaje pusta noc i błąd.
+
+**Reguły miękkie, od najważniejszej:** nocki jak najbliżej celu, najwyżej 40 godzin pracy w tygodniu, godziny jak najbliżej normy, najwyżej 5 dni pracy pod rząd, równy podział weekendów i świąt, równy podział zmian 12-godzinnych.
 
 **Norma:** dni od poniedziałku do piątku minus święta w tygodniu i święta w sobotę, razy 7:35, razy etat. Miesiące liczą się osobno, a koniec poprzedniego miesiąca nie wpływa na kolejny.
 
+**Nocka:** 12 godzin liczy się w całości do dnia, w którym się zaczyna. Nocka z ostatniego dnia miesiąca należy więc do starego miesiąca, a nocka z niedzieli do kończącego się tygodnia.
+
+**Limit tygodniowy:** tydzień trwa od poniedziałku do niedzieli i jest przycięty do miesiąca. Liczą się tylko D, N i R, bez W i C.
+
+**L4:** C wpisane na zmianę w gotowym grafiku przejmuje jej godziny, a na wolny dzień grafiku daje 0. C wpisane przed generowaniem nie ma jeszcze zmiany, więc liczy się jak W. Zdjęcie C z gotowego grafiku przywraca zmianę.
+
 ## Założenia do sprawdzenia
 
-- Święto w tygodniu ma obsadę jak weekend.
-- R też jest zmianą dzienną, więc N nie wypada dzień po R.
-- W i C dodają 7:35 tylko w dni robocze. Tygodniowe L4 liczy się jako 5 dni, a nie 7.
+- N dzień po D pozostaje zakazane. Można to wyłączyć w ustawieniach.
+- W dodaje 7:35 tylko w dni robocze.
 - Puste pole oznacza zwykły dzień wolny bez godzin. Dzień z minusem to wolne bez godzin, którego generator nie zajmie.
 - Aplikacja nie sprawdza tygodniowego odpoczynku 35 godzin ani wolnych niedziel. Grafik warto skonsultować z kadrami.
 

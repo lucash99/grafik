@@ -29,9 +29,13 @@
       weekday: { core: 8, dMin: 2, dMax: 4, nights: 1 },
       duty: { d: 1, nights: 1 },
       holidaysAsWeekend: true,
-      treatRAsDay: true,         // zakaz N po R i R po N, a nie tylko D po N i N po D
-      creditOnDaysOff: false,    // W i C w sobotę, niedzielę i święto nie dodają godzin
-      defaultNights: 3,
+      banNightAfterD: true,      // brak N dzień po D
+      banNightAfterR: false,     // N dzień po R jest dozwolone
+      creditOnDaysOff: false,    // W i C bez godzin z grafiku nie dodają ich w sobotę, niedzielę i święto
+      saturdayFeastLowersNorm: true,
+      weeklyLimitMinutes: 2400,  // 40:00 pracy na tydzień od poniedziałku do niedzieli, 0 wyłącza limit
+      defaultNights: 2,          // cel na osobę
+      maxNights: 3,              // twardy limit na osobę w miesiącu
       maxConsecutive: 5,
       toleranceMinutes: 180,
     };
@@ -151,8 +155,9 @@
   function monthNorm(days, settings) {
     const workdays = days.filter((d) => !d.weekend && !d.holiday).length;
     const saturdayFeasts = days.filter((d) => d.dow === 6 && d.holiday).length;
-    const normDays = workdays - saturdayFeasts;
-    return { workdays, saturdayFeasts, normDays, minutes: normDays * settings.dailyNormMinutes };
+    const lowered = settings.saturdayFeastLowersNorm ? saturdayFeasts : 0;
+    const normDays = workdays - lowered;
+    return { workdays, saturdayFeasts, lowered, normDays, minutes: normDays * settings.dailyNormMinutes };
   }
 
   /* ---------- Model miesiąca ---------- */
@@ -168,6 +173,20 @@
     const P = month.people.length;
     const grid = new Array(P * T).fill(EMPTY);
     const pinned = new Array(P * T).fill(0);
+    const credit = new Array(P * T).fill(0);
+    const spans = {
+      [D]: shiftSpan(settings.shifts.D),
+      [N]: shiftSpan(settings.shifts.N),
+      [R]: shiftSpan(settings.shifts.R),
+    };
+    /* W: stała wartość. C: godziny zmiany, którą zastąpiło L4; bez grafiku jak W, puste pole grafiku to 0. */
+    const creditFor = (cell, t) => {
+      const fixed = days[t].credit || settings.creditOnDaysOff ? settings.creditMinutes : 0;
+      if (cell.s === 'W') return fixed;
+      if (cell.s !== 'C') return 0;
+      if (cell.base === undefined) return fixed;
+      return cell.base ? spans[CODE[cell.base]].minutes : 0;
+    };
     month.people.forEach((person, p) => {
       const row = (month.cells && month.cells[person.id]) || {};
       for (let t = 0; t < T; t++) {
@@ -175,13 +194,9 @@
         if (!cell) continue;
         grid[p * T + t] = CODE[cell.s] || EMPTY;
         pinned[p * T + t] = cell.pin ? 1 : 0;
+        credit[p * T + t] = creditFor(cell, t);
       }
     });
-    const spans = {
-      [D]: shiftSpan(settings.shifts.D),
-      [N]: shiftSpan(settings.shifts.N),
-      [R]: shiftSpan(settings.shifts.R),
-    };
     return {
       ym,
       settings,
@@ -197,6 +212,7 @@
       })),
       grid,
       pinned,
+      credit,
       spans,
       transitions: transitionTable(settings, spans),
       demand: days.map((day) => demandFor(day, settings)),
@@ -215,12 +231,12 @@
   function transitionTable(settings, spans) {
     const table = new Array(36).fill(0);
     const minRest = settings.minRestHours * 60;
-    const isDay = (s) => s === D || (s === R && settings.treatRAsDay);
     for (const a of [D, N, R]) {
       for (const b of [D, N, R]) {
         const rest = 1440 + spans[b].start - spans[a].end;
         if (rest < minRest) table[a * 6 + b] = 1;
-        else if ((a === N && isDay(b)) || (isDay(a) && b === N)) table[a * 6 + b] = 2;
+        else if (a === N && b !== N) table[a * 6 + b] = 2;
+        else if (b === N && ((a === D && settings.banNightAfterD) || (a === R && settings.banNightAfterR))) table[a * 6 + b] = 2;
       }
     }
     return table;
@@ -256,8 +272,8 @@
           if (v === N) nights++;
           if (v !== R) twelve++;
           if (days[t].type === 'duty') duty++;
-        } else if ((v === W || v === C) && (days[t].credit || settings.creditOnDaysOff)) {
-          credited += settings.creditMinutes;
+        } else {
+          credited += problem.credit[p * T + t];
         }
       }
       const target = Math.round(norm.minutes * person.etat);
@@ -285,6 +301,16 @@
     people.forEach((person, p) => {
       const stats = perPerson[p];
       let run = 0;
+      weekRanges(days).forEach(([first, last]) => {
+        let worked = 0;
+        for (let t = first; t <= last; t++) {
+          const v = grid[p * T + t];
+          if (v === D || v === N || v === R) worked += spans[v].minutes;
+        }
+        if (settings.weeklyLimitMinutes && worked > settings.weeklyLimitMinutes) {
+          warnings.push({ person: p, day: first, kind: 'week', text: person.name + ': ' + fmtMinutes(worked) + ' pracy w tygodniu ' + days[first].day + '–' + days[last].day });
+        }
+      });
       for (let t = 0; t < T; t++) {
         const v = grid[p * T + t];
         const works = v === D || v === N || v === R;
@@ -302,7 +328,9 @@
           }
         }
       }
-      if (stats.nights !== person.nights) {
+      if (stats.nights > settings.maxNights) {
+        errors.push({ person: p, kind: 'nightCap', text: person.name + ': ' + stats.nights + ' nocki, maksimum to ' + settings.maxNights });
+      } else if (Math.abs(stats.nights - person.nights) > 1) {
         warnings.push({ person: p, kind: 'nights', text: person.name + ': ' + stats.nights + ' nocki, cel ' + person.nights });
       }
       if (Math.abs(stats.balance) > settings.toleranceMinutes) {
@@ -314,9 +342,23 @@
     return { errors, warnings, perDay, perPerson };
   }
 
+  /* Tygodnie od poniedziałku do niedzieli, przycięte do miesiąca. Nocka liczy się do dnia, w którym się zaczyna. */
+  function weekRanges(days) {
+    const ranges = [];
+    let first = 0;
+    days.forEach((day, t) => {
+      if (t > 0 && day.dow === 1) {
+        ranges.push([first, t - 1]);
+        first = t;
+      }
+    });
+    ranges.push([first, days.length - 1]);
+    return ranges;
+  }
+
   /* Porównanie zapotrzebowania z tym, co da zespół, jeszcze przed generowaniem. */
   function balance(problem) {
-    const { demand, spans, people, days, settings, norm, T, P, grid } = problem;
+    const { demand, spans, people, norm, T, P } = problem;
     let needMin = 0, needMax = 0, nights = 0;
     demand.forEach((need) => {
       nights += need.nights;
@@ -328,10 +370,7 @@
     people.forEach((person, p) => {
       wanted += person.nights;
       let target = norm.minutes * person.etat;
-      for (let t = 0; t < T; t++) {
-        const v = grid[p * T + t];
-        if ((v === W || v === C) && (days[t].credit || settings.creditOnDaysOff)) target -= settings.creditMinutes;
-      }
+      for (let t = 0; t < T; t++) target -= problem.credit[p * T + t];
       supply += Math.max(0, target);
     });
     return { nights, wanted, needMin, needMax, supply, people: P, normMinutes: norm.minutes };
@@ -344,6 +383,7 @@
     rest: 60000000,
     cover: 20000000,
     streak: 2500,
+    week: 5000,     // za każdą godzinę ponad limit tygodniowy
     nights: 30000,
     hours: 260,     // za (odchyłka w godzinach)²
     duty: 3000,     // za (odchyłka od średniej liczby dyżurów w weekendy i święta)²
@@ -374,16 +414,19 @@
     const dur = [0, spans[D].minutes, spans[N].minutes, spans[R].minutes, 0, 0];
     const isDuty = days.map((d) => (d.type === 'duty' ? 1 : 0));
     const maxRun = settings.maxConsecutive;
+    const maxNights = settings.maxNights;
 
     const base = new Array(P).fill(0);       // godziny z W i C
+    const weekLimit = settings.weeklyLimitMinutes || 0;
+    const weekOf = new Int8Array(T);
+    weekRanges(days).forEach(([first, last], index) => {
+      for (let t = first; t <= last; t++) weekOf[t] = index;
+    });
     const targetMin = people.map((person) => norm.minutes * person.etat);
     const targetNights = people.map((person) => person.nights);
     for (let p = 0; p < P; p++) {
       for (let t = 0; t < T; t++) {
-        const v = problem.grid[p * T + t];
-        if (pinned[p * T + t] && (v === W || v === C) && (days[t].credit || settings.creditOnDaysOff)) {
-          base[p] += settings.creditMinutes;
-        }
+        base[p] += problem.credit[p * T + t];
       }
     }
 
@@ -413,10 +456,17 @@
     function costOfPerson(p) {
       const offset = p * T;
       let cost = 0, mins = base[p], nights = 0, duty = 0, twelve = 0, run = 0, prev = 0;
+      let week = 0, weekMins = 0;
       for (let t = 0; t < T; t++) {
         const v = g[offset + t];
+        if (weekOf[t] !== week) {
+          if (weekLimit && weekMins > weekLimit) cost += ((weekMins - weekLimit) / 60) * WEIGHT.week;
+          week = weekOf[t];
+          weekMins = 0;
+        }
         if (v >= D && v <= R) {
           mins += dur[v];
+          weekMins += dur[v];
           if (v === N) nights++;
           if (v !== R) twelve++;
           if (isDuty[t]) duty++;
@@ -428,7 +478,9 @@
         if (bad[prev * 6 + v]) cost += WEIGHT.rest;
         prev = v;
       }
+      if (weekLimit && weekMins > weekLimit) cost += ((weekMins - weekLimit) / 60) * WEIGHT.week;
       const dev = (mins - targetMin[p]) / 60;
+      if (nights > maxNights) cost += (nights - maxNights) * WEIGHT.rest;
       const nightGap = nights - targetNights[p];
       const dutyGap = duty - avgDuty;
       const twelveGap = twelve - avgTwelve;
@@ -478,7 +530,7 @@
         const pick = (value, count) => {
           for (let i = 0; i < count; i++) {
             const options = freeOnDay[t]
-              .filter((p) => g[p * T + t] === EMPTY && !(t > 0 && bad[g[p * T + t - 1] * 6 + value]))
+              .filter((p) => g[p * T + t] === EMPTY && !(t > 0 && bad[g[p * T + t - 1] * 6 + value]) && !(value === N && given[p] >= maxNights))
               .map((p) => ({ p, score: rng() + (value === N ? (targetNights[p] - given[p]) * 3 : 0) }))
               .sort((a, b) => b.score - a.score);
             if (!options.length) return;
@@ -677,6 +729,6 @@
     EMPTY, D, N, R, W, C, SYMBOLS, CODE, MONTHS,
     defaultSettings, emptyMonth, parseTime, fmtMinutes, fmtClock, shiftSpan,
     easter, holidays, calendar, monthNorm, parseYm, shiftYm, monthLabel, monthLabelGen,
-    buildProblem, report, balance, solve, buildIcs,
+    buildProblem, report, balance, weekRanges, solve, buildIcs,
   };
 });

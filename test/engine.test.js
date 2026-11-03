@@ -6,7 +6,7 @@ const E = require('../js/engine.js');
 function team(count, extra) {
   const people = [];
   for (let i = 0; i < count; i++) {
-    people.push({ id: 'p' + i, name: 'Osoba ' + (i + 1), etat: 1, nights: 3, ...(extra || {}) });
+    people.push({ id: 'p' + i, name: 'Osoba ' + (i + 1), etat: 1, nights: 2, ...(extra || {}) });
   }
   return people;
 }
@@ -47,16 +47,15 @@ test('tabela następstw: odpoczynek i zakazy', () => {
   assert.equal(after(E.N, E.D), 1);
   assert.equal(after(E.N, E.R), 1);
   assert.equal(after(E.D, E.N), 2);
-  assert.equal(after(E.R, E.N), 2);
+  assert.equal(after(E.R, E.N), 0);
   assert.equal(after(E.N, E.N), 0);
   assert.equal(after(E.D, E.D), 0);
   assert.equal(after(E.D, E.R), 0);
 
-  const loose = E.defaultSettings();
-  loose.treatRAsDay = false;
-  const other = E.buildProblem(loose, '2026-11', E.emptyMonth());
-  assert.equal(other.transitions[E.R * 6 + E.N], 0);
-  assert.equal(other.transitions[E.N * 6 + E.R], 1, 'N po R nadal łamie 11 godzin');
+  const strict = { ...E.defaultSettings(), banNightAfterR: true };
+  assert.equal(E.buildProblem(strict, '2026-11', E.emptyMonth()).transitions[E.R * 6 + E.N], 2);
+  const free = { ...E.defaultSettings(), banNightAfterD: false };
+  assert.equal(E.buildProblem(free, '2026-11', E.emptyMonth()).transitions[E.D * 6 + E.N], 0);
 });
 
 for (const [ym, size] of [['2026-11', 15], ['2026-12', 15], ['2027-02', 15], ['2026-11', 13], ['2026-11', 12], ['2026-11', 16], ['2026-11', 24]]) {
@@ -92,7 +91,62 @@ test('za mało ludzi: brak obsady zostaje zgłoszony, a odpoczynek nie jest łam
   assert.equal(report.errors.filter((e) => e.kind === 'rest').length, 0);
 });
 
-test('W i C liczą się 7:35 tylko w dni robocze, chyba że ustawienie mówi inaczej', () => {
+test('limit nocek: zespół za mały na obsadę nocy dostaje lukę, a nie 4 nocki', () => {
+  const month = { ...E.emptyMonth(), people: team(8) };
+  const { report } = run('2026-11', month, null, 800);
+  assert.ok(Math.max(...report.perPerson.map((x) => x.nights)) <= 3);
+  assert.ok(report.errors.some((e) => e.kind === 'coverage' && e.text.includes('noc')));
+  assert.equal(report.errors.filter((e) => e.kind === 'nightCap').length, 0);
+});
+
+test('ręcznie wpisana czwarta nocka jest błędem', () => {
+  const month = { ...E.emptyMonth(), people: team(1) };
+  month.cells.p0 = {};
+  for (const day of [2, 3, 4, 5]) month.cells.p0[day] = { s: 'N', pin: true };
+  const report = E.report(E.buildProblem(E.defaultSettings(), '2026-11', month));
+  assert.equal(report.errors.filter((e) => e.kind === 'nightCap').length, 1);
+});
+
+test('L4 liczy godziny zmiany z grafiku', () => {
+  const month = { ...E.emptyMonth(), people: team(1) };
+  month.cells.p0 = {
+    2: { s: 'C', pin: true, base: 'D' },
+    3: { s: 'C', pin: true, base: 'N' },
+    4: { s: 'C', pin: true, base: 'R' },
+    5: { s: 'C', pin: true, base: '' },
+    6: { s: 'C', pin: true },
+  };
+  const stats = E.report(E.buildProblem(E.defaultSettings(), '2026-11', month)).perPerson[0];
+  assert.equal(stats.credited, 720 + 720 + 455 + 0 + 455);
+  assert.equal(stats.worked, 0);
+});
+
+test('nocka ostatniego dnia liczy się w całości do starego miesiąca', () => {
+  const nov = { ...E.emptyMonth(), people: team(1) };
+  nov.cells.p0 = { 30: { s: 'N', pin: true } };
+  const stats = E.report(E.buildProblem(E.defaultSettings(), '2026-11', nov)).perPerson[0];
+  assert.equal(stats.total, 720);
+  const dec = { ...E.emptyMonth(), people: team(1) };
+  assert.equal(E.report(E.buildProblem(E.defaultSettings(), '2026-12', dec)).perPerson[0].total, 0);
+});
+
+test('tydzień ponad 40 godzin daje uwagę, a tygodnie są liczone od poniedziałku', () => {
+  const month = { ...E.emptyMonth(), people: team(1) };
+  month.cells.p0 = { 2: { s: 'D', pin: true }, 3: { s: 'D', pin: true }, 4: { s: 'D', pin: true }, 5: { s: 'R', pin: true } };
+  const problem = E.buildProblem(E.defaultSettings(), '2026-11', month);
+  assert.equal(E.report(problem).warnings.filter((w) => w.kind === 'week').length, 1);
+  assert.deepEqual(E.weekRanges(problem.days)[0], [0, 0]);
+  assert.deepEqual(E.weekRanges(problem.days)[1], [1, 7]);
+  const off = { ...E.defaultSettings(), weeklyLimitMinutes: 0 };
+  assert.equal(E.report(E.buildProblem(off, '2026-11', month)).warnings.filter((w) => w.kind === 'week').length, 0);
+});
+
+test('święto w sobotę można wyłączyć z obniżania normy', () => {
+  const s = { ...E.defaultSettings(), saturdayFeastLowersNorm: false };
+  assert.equal(E.monthNorm(E.calendar('2026-08', s), s).normDays, 21);
+});
+
+test('W i wpisane z góry C liczą się 7:35 tylko w dni robocze, chyba że ustawienie mówi inaczej', () => {
   const month = { ...E.emptyMonth(), people: team(1) };
   month.cells.p0 = { 2: { s: 'W', pin: true }, 7: { s: 'C', pin: true }, 11: { s: 'W', pin: true } };
   const base = E.defaultSettings();
