@@ -29,9 +29,9 @@
       weekday: { core: 8, dMin: 2, dMax: 4, nights: 1 },
       duty: { d: 1, nights: 1 },
       holidaysAsWeekend: true,
-      banNightAfterD: true,      // brak N dzień po D
+      banNightAfterD: false,     // N dzień po D jest dozwolone
       banNightAfterR: false,     // N dzień po R jest dozwolone
-      creditOnDaysOff: false,    // W i C bez godzin z grafiku nie dodają ich w sobotę, niedzielę i święto
+      creditOnDaysOff: false,    // W i C wpisane z góry nie dodają godzin w sobotę, niedzielę i święto
       saturdayFeastLowersNorm: true,
       weeklyLimitMinutes: 2400,  // 40:00 pracy na tydzień od poniedziałku do niedzieli, 0 wyłącza limit
       defaultNights: 2,          // cel na osobę
@@ -179,12 +179,12 @@
       [N]: shiftSpan(settings.shifts.N),
       [R]: shiftSpan(settings.shifts.R),
     };
-    /* W: stała wartość. C: godziny zmiany, którą zastąpiło L4; bez grafiku jak W, puste pole grafiku to 0. */
+    /* W: stała wartość. C: godziny zmiany, którą zastąpiło L4; wpisane z góry bierze godziny R, a wolny dzień grafiku daje 0. */
     const creditFor = (cell, t) => {
-      const fixed = days[t].credit || settings.creditOnDaysOff ? settings.creditMinutes : 0;
-      if (cell.s === 'W') return fixed;
+      const counted = days[t].credit || settings.creditOnDaysOff;
+      if (cell.s === 'W') return counted ? settings.creditMinutes : 0;
       if (cell.s !== 'C') return 0;
-      if (cell.base === undefined) return fixed;
+      if (cell.base === undefined) return counted ? spans[R].minutes : 0;
       return cell.base ? spans[CODE[cell.base]].minutes : 0;
     };
     month.people.forEach((person, p) => {

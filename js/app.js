@@ -89,7 +89,7 @@
   function cleanState(raw) {
     if (!raw || typeof raw !== 'object' || typeof raw.months !== 'object' || raw.months === null) return null;
     const months = {};
-    /* Wersja bez limitu nocek miała cel 3 na osobę. Teraz cel to 2, a 3 to maksimum. */
+    /* Starsze zapisy: cel nocek był 3, a teraz jest 2 przy maksimum 3. N dzień po D było zakazane. */
     const before = !raw.settings || raw.settings.maxNights === undefined;
     Object.entries(raw.months).forEach(([ym, month]) => {
       if (!/^\d{4}-\d{2}$/.test(ym)) return;
@@ -98,8 +98,9 @@
     });
     const settings = mergeSettings(raw.settings);
     if (before && settings.defaultNights === 3) settings.defaultNights = 2;
+    if (!(raw.version >= 2)) settings.banNightAfterD = false;
     return {
-      version: 1,
+      version: 2,
       settings,
       months,
       current: /^\d{4}-\d{2}$/.test(raw.current) ? raw.current : currentYm(),
@@ -116,7 +117,7 @@
     } catch (error) {
       /* Bez dostępu do pamięci przeglądarki aplikacja działa dalej do zamknięcia karty. */
     }
-    return { version: 1, settings: E.defaultSettings(), months: {}, current: currentYm() };
+    return { version: 2, settings: E.defaultSettings(), months: {}, current: currentYm() };
   }
 
   const state = loadState();
@@ -380,7 +381,7 @@
       foot.append(row);
     });
 
-    holder.replaceChildren(el('table', { class: 'roster' }, colgroup, el('thead', {}, headRow), body, foot));
+    holder.replaceChildren(el('table', { class: 'roster', style: '--days:' + problem.T }, colgroup, el('thead', {}, headRow), body, foot));
   }
 
   function dayClass(day) {

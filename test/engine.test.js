@@ -46,7 +46,7 @@ test('tabela następstw: odpoczynek i zakazy', () => {
   const after = (a, b) => problem.transitions[a * 6 + b];
   assert.equal(after(E.N, E.D), 1);
   assert.equal(after(E.N, E.R), 1);
-  assert.equal(after(E.D, E.N), 2);
+  assert.equal(after(E.D, E.N), 0);
   assert.equal(after(E.R, E.N), 0);
   assert.equal(after(E.N, E.N), 0);
   assert.equal(after(E.D, E.D), 0);
@@ -54,8 +54,8 @@ test('tabela następstw: odpoczynek i zakazy', () => {
 
   const strict = { ...E.defaultSettings(), banNightAfterR: true };
   assert.equal(E.buildProblem(strict, '2026-11', E.emptyMonth()).transitions[E.R * 6 + E.N], 2);
-  const free = { ...E.defaultSettings(), banNightAfterD: false };
-  assert.equal(E.buildProblem(free, '2026-11', E.emptyMonth()).transitions[E.D * 6 + E.N], 0);
+  const ban = { ...E.defaultSettings(), banNightAfterD: true };
+  assert.equal(E.buildProblem(ban, '2026-11', E.emptyMonth()).transitions[E.D * 6 + E.N], 2);
 });
 
 for (const [ym, size] of [['2026-11', 15], ['2026-12', 15], ['2027-02', 15], ['2026-11', 13], ['2026-11', 12], ['2026-11', 16], ['2026-11', 24]]) {
@@ -119,6 +119,15 @@ test('L4 liczy godziny zmiany z grafiku', () => {
   const stats = E.report(E.buildProblem(E.defaultSettings(), '2026-11', month)).perPerson[0];
   assert.equal(stats.credited, 720 + 720 + 455 + 0 + 455);
   assert.equal(stats.worked, 0);
+});
+
+test('L4 wpisane z góry bierze godziny R', () => {
+  const month = { ...E.emptyMonth(), people: team(1) };
+  month.cells.p0 = { 2: { s: 'C', pin: true }, 7: { s: 'C', pin: true } };
+  const s = E.defaultSettings();
+  assert.equal(E.report(E.buildProblem(s, '2026-11', month)).perPerson[0].credited, 455);
+  s.shifts.R = { start: '07:00', end: '15:00' };
+  assert.equal(E.report(E.buildProblem(s, '2026-11', month)).perPerson[0].credited, 480);
 });
 
 test('nocka ostatniego dnia liczy się w całości do starego miesiąca', () => {

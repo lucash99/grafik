@@ -214,6 +214,7 @@ main { padding: 4px 24px 48px; }
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
+  width: calc(var(--name-col) + var(--days, 31) * var(--cell) + 4 * var(--stat-col));
   min-width: 100%;
 }
 
@@ -491,7 +492,7 @@ dialog label.check input { width: 18px; min-height: 18px; margin: 0; }
 @page { size: A4 landscape; margin: 8mm; }
 
 @media print {
-  :root { --name-col: 34mm; --cell: 6.8mm; --stat-col: 10.5mm; }
+  :root { --name-col: 34mm; --cell: 6.4mm; --stat-col: 10.5mm; }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   body { background: #fff; font-size: 10pt; }
   .top, .month-bar, .facts, .stamps, .people-bar, .issues, .status, .remove { display: none !important; }

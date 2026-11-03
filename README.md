@@ -43,7 +43,7 @@ Wszystkie wartości można zmienić w **Ustawieniach**.
 
 **Obsada w sobotę i niedzielę:** 1 osoba na D i 1 na N.
 
-**Reguły twarde:** obsada, co najmniej 11 godzin odpoczynku, zakaz D lub R dzień po N oraz zakaz N dzień po D. N dzień po R jest dozwolone. Jeśli nie da się ich spełnić, grafik zostaje z pustym miejscem i listą błędów. Generator nie łamie po cichu odpoczynku, żeby załatać obsadę.
+**Reguły twarde:** obsada, co najmniej 11 godzin odpoczynku, zakaz D lub R dzień po N. N dzień po D lub R jest dozwolone. Jeśli nie da się ich spełnić, grafik zostaje z pustym miejscem i listą błędów. Generator nie łamie po cichu odpoczynku, żeby załatać obsadę.
 
 **Nocki:** cel to 2 na osobę, a maksimum to 3 w miesiącu. Jeśli maksimum nie pozwala obsadzić wszystkich nocy, zostaje pusta noc i błąd.
 
@@ -55,11 +55,10 @@ Wszystkie wartości można zmienić w **Ustawieniach**.
 
 **Limit tygodniowy:** tydzień trwa od poniedziałku do niedzieli i jest przycięty do miesiąca. Liczą się tylko D, N i R, bez W i C.
 
-**L4:** C wpisane na zmianę w gotowym grafiku przejmuje jej godziny, a na wolny dzień grafiku daje 0. C wpisane przed generowaniem nie ma jeszcze zmiany, więc liczy się jak W. Zdjęcie C z gotowego grafiku przywraca zmianę.
+**L4:** C wpisane na zmianę w gotowym grafiku przejmuje jej godziny, a na wolny dzień grafiku daje 0. C wpisane przed generowaniem nie ma jeszcze zmiany, więc bierze godziny R w dni robocze. Zdjęcie C z gotowego grafiku przywraca zmianę.
 
 ## Założenia do sprawdzenia
 
-- N dzień po D pozostaje zakazane. Można to wyłączyć w ustawieniach.
 - W dodaje 7:35 tylko w dni robocze.
 - Puste pole oznacza zwykły dzień wolny bez godzin. Dzień z minusem to wolne bez godzin, którego generator nie zajmie.
 - Aplikacja nie sprawdza tygodniowego odpoczynku 35 godzin ani wolnych niedziel. Grafik warto skonsultować z kadrami.
